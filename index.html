@@ -24,12 +24,16 @@ button{width:auto;cursor:pointer}.pri{background:var(--ac);border-color:var(--ac
 .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px;margin-top:12px}.gal img{width:100%;aspect-ratio:16/9;object-fit:contain;background:var(--i);border-radius:8px;cursor:zoom-in;display:block}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}.cd{min-height:58px;border-radius:8px;padding:6px;cursor:pointer;font-size:12px;background:var(--i);color:var(--t)}.cd b{display:block;font-size:11px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--c);border:1px solid var(--g);color:var(--t);padding:10px 18px;border-radius:99px;box-shadow:0 6px 24px #0006;z-index:60;display:none}
+#auth{position:fixed;inset:0;z-index:100;background:var(--bg);display:grid;place-items:center;padding:16px;overflow:auto}#auth .box{width:100%;max-width:380px;background:var(--c);border:1px solid var(--b);border-radius:16px;padding:26px;text-align:center;display:grid;gap:10px}#auth .big{padding:12px;font-size:15px;width:100%}.or{color:var(--m);font-size:12px}
 #mb{display:none;margin-bottom:10px}#lb{position:fixed;inset:0;background:#000;display:none;place-items:center;z-index:50}#lb img{width:100vw;height:100vh;object-fit:contain}
 @media(max-width:860px){aside{transform:translateX(-100%)}aside.o{transform:none}main{margin:0;padding:12px}#mb{display:block}.it .row{flex-wrap:wrap}}
 </style></head><body>
 <aside id="nav"></aside><main><button id="mb" data-x="menu">☰ Menu</button><div id="v"></div></main><div id="lb" data-x="lb"><img alt=""><b style="position:fixed;top:12px;right:22px;color:#fff;font-size:30px;cursor:pointer">✕</b></div>
 <div id="toast"></div><input id="fi" type="file" accept="image/*" multiple hidden><input id="imp" type="file" accept=".json" hidden>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
+// ===== ONLINE LOGIN + SYNC: paste your Supabase values between the quotes (leave empty = this device only) =====
+const SB_URL='',SB_KEY='';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const f=(n,d=1)=>isFinite(n)?(+n).toFixed(d):'0',uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -37,15 +41,15 @@ const ld=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,0)}-${String
 const fmt=(s,o)=>pd(s).toLocaleDateString('en-IN',o||{weekday:'short',day:'numeric',month:'short',year:'numeric'});
 /* ---------- separate storage: named after this site's address (repo), so every repo has its own data ---------- */
 const STORE='tjr_'+(location.pathname.replace(/\/index\.html?$/i,'/').replace(/[^a-z0-9]+/gi,'_').replace(/^_+|_+$/g,'').toLowerCase()||'root');
-const dbp=new Promise((res,rej)=>{const q=indexedDB.open(STORE,1);q.onupgradeneeded=()=>{q.result.createObjectStore('s');q.result.createObjectStore('img')};q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
+let dbp;const openDB=name=>new Promise((res,rej)=>{const q=indexedDB.open(name,1);q.onupgradeneeded=()=>{q.result.createObjectStore('s');q.result.createObjectStore('img')};q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
 const idb=(st,mode,fn)=>dbp.then(db=>new Promise((res,rej)=>{const tx=db.transaction(st,mode),rq=fn(tx.objectStore(st));tx.oncomplete=()=>res(rq&&rq.result);tx.onerror=tx.onabort=()=>rej(tx.error)}));
 const DEF=['Morning walk','Naam jap (Meditation)','Read book','Watch knowledgeable trading videos','Pre-market routine','Market routine flow plan','Post-market routine','Journaling trades','Backtesting','Visualization'];
 let S,TD=today(),ST;
 const newS=()=>({routines:DEF.map((n,i)=>({id:'r'+i,name:n,from:'0000-00-00'})),days:{},set:{theme:'dark',gap:'red'},start:today()});
-const flush=()=>{clearTimeout(ST);return idb('s','readwrite',o=>o.put(S,'S')).catch(()=>alert('Could not save. Storage may be full: export a backup.'))},save=()=>{clearTimeout(ST);ST=setTimeout(flush,120)};
+const flush=()=>{clearTimeout(ST);if(!dbp||!S)return Promise.resolve();return idb('s','readwrite',o=>o.put(S,'S')).catch(()=>alert('Could not save. Storage may be full: export a backup.'))},save=()=>{clearTimeout(ST);ST=setTimeout(flush,120);schedSync()};
 addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 async function load(){try{S=await idb('s','readonly',o=>o.get('S'))}catch{}S=S||newS();S.routines??=newS().routines;S.days??={};S.set??={theme:'dark',gap:'red'};S.start??=today();navigator.storage?.persist?.()}
-const day=ds=>{const r=S.days[ds]??={done:{},why:{},imgs:[],mistake:'',learn:'',good:''};if(ds<S.start)S.start=ds;return r};
+const day=ds=>{const r=S.days[ds]??={done:{},why:{},imgs:[],mistake:'',learn:'',good:''};(S.dirty??={})[ds]=1;if(ds<S.start)S.start=ds;return r},touch=(rec,k)=>{(rec.t??={})[k]=Date.now()};
 const rts=d=>S.routines.filter(r=>r.from<=d&&(!r.to||d<r.to));
 /* ---------- candle engine: each routine done = +step, not done = -step; max +10 / -10 per day on an index starting at 1000 ---------- */
 const band=s=>s>=100?{c:'#00e676',t:'Perfect day 🚀',glow:1,mk:'🚀'}:s>=80?{c:'#26a69a',t:'Strong green day'}:s>=56?{c:'#8fd3c8',t:'Little green day'}:s>=45?{c:'#9aa3b2',t:'Neutral day'}:s>=21?{c:'#f1a09e',t:'Little red day'}:s>0?{c:'#ef5350',t:'Red day'}:{c:'#ff1744',t:'Zero day 💥',glow:1,mk:'💥'};
@@ -131,10 +135,66 @@ return top+`<div class=grid>${k('Average score',f(avg,0)+'%')}${k('Index change'
 card('Routine completion (most missed first)',rb.map(o=>`<div style="margin-bottom:10px"><div class=row><span>${esc(o.n)}</span><b>${f(o.p,0)}% <span class=m>(${o.d}/${o.t})</span></b></div><div class=bar><i style="width:${o.p}%;background:${band(o.p).c}"></i></div></div>`).join(''))+
 card('Reasons I gave for not following',(top5.length?`<p>${top5.map(([q,n])=>`<span class=pill>${esc(q)} ×${n}</span>`).join(' ')}</p>`:'')+(rs.map(x=>`<p><b>${fmt(x.d,{day:'numeric',month:'short'})}</b> · ${esc(x.n)}<br><span class=m>${esc(x.w)}</span></p>`).join('')||'<p class=m>No reasons written in this period.</p>'))}
 function rt(){const L=rts(today());return head('Routines','Edit your daily list. Changes apply from today, so old candles stay correct.')+card('',L.map((r,i)=>`<div class=row style="margin-bottom:8px;flex-wrap:nowrap"><input data-rn=${r.id} value="${esc(r.name)}"><span style="white-space:nowrap"><button data-x=up data-id=${r.id}>↑</button> <button data-x=dn data-id=${r.id}>↓</button> <button class=dng data-x=delr data-id=${r.id}>Delete</button></span></div>`).join('')+`<div class=row style="margin-top:14px;flex-wrap:nowrap"><input id=nr placeholder="Add a new routine…"><button class=pri data-x=addr>Add</button></div>`)}
-function set(){return head('Settings','Appearance, rules and backup')+card('Preferences',`<div class=grid><label class=f><span>Theme</span><select data-set=theme><option value=dark ${S.set.theme=='dark'?'selected':''}>Dark</option><option value=light ${S.set.theme=='light'?'selected':''}>Light</option></select></label><label class=f><span>Days with no entry</span><select data-set=gap><option value=red ${S.set.gap=='red'?'selected':''}>Count as a red candle</option><option value=skip ${S.set.gap=='skip'?'selected':''}>Skip (no candle)</option></select></label><label class=f><span>Saturday and Sunday</span><select data-set=we><option value="">Holiday (no candle, not counted)</option><option value=on ${S.set.we=='on'?'selected':''}>Count as normal days</option></select></label></div>`)+card('Your data',`<p class=m>Data lives in this browser only (photos included). Export a backup regularly. Storage name for this site: <b>${esc(STORE)}</b></p><button class=pri data-x=exp>Export backup</button> <button data-x=imp>Import backup</button> <button class=dng data-x=wipe>Delete all data</button>`)}
+function set(){return head('Settings','Appearance, rules and backup')+card('Preferences',`<div class=grid><label class=f><span>Theme</span><select data-set=theme><option value=dark ${S.set.theme=='dark'?'selected':''}>Dark</option><option value=light ${S.set.theme=='light'?'selected':''}>Light</option></select></label><label class=f><span>Days with no entry</span><select data-set=gap><option value=red ${S.set.gap=='red'?'selected':''}>Count as a red candle</option><option value=skip ${S.set.gap=='skip'?'selected':''}>Skip (no candle)</option></select></label><label class=f><span>Saturday and Sunday</span><select data-set=we><option value="">Holiday (no candle, not counted)</option><option value=on ${S.set.we=='on'?'selected':''}>Count as normal days</option></select></label></div>`)+acct()+card('Your data',`<p class=m>Data lives in this browser only (photos included). Export a backup regularly. Storage name for this site: <b>${esc(STORE)}</b></p><button class=pri data-x=exp>Export backup</button> <button data-x=imp>Import backup</button> <button class=dng data-x=wipe>Delete all data</button>`)}
+/* ---------- online login + sync (Supabase). Local-first: everything is saved on the device, then merged with your account ---------- */
+let sb=null,USER=null,SY={busy:0,again:0,t:0,msg:''};
+const synMsg=m=>{SY.msg=m;[$('#sy'),$('#sy2')].forEach(e=>e&&(e.textContent=m))};
+const gv=(r,k)=>k.startsWith('d:')?r.done?.[k.slice(2)]:k.startsWith('w:')?r.why?.[k.slice(2)]:r[k];
+const sv=(r,k,v)=>{if(k.startsWith('d:'))r.done[k.slice(2)]=v;else if(k.startsWith('w:'))r.why[k.slice(2)]=v;else r[k]=v};
+const fk=r=>[...Object.keys(r.done||{}).map(i=>'d:'+i),...Object.keys(r.why||{}).map(i=>'w:'+i),'mistake','learn','good','saved'];
+function mergeDay(L,R){const o={done:{},why:{},imgs:[],mistake:'',learn:'',good:'',t:{},idel:{...(L.idel||{}),...(R.idel||{})}};let push=false;
+const ks=new Set([...fk(L),...fk(R),...Object.keys(L.t||{}),...Object.keys(R.t||{})]);
+ks.forEach(k=>{const tl=(L.t||{})[k]||0,tr=(R.t||{})[k]||0,vl=gv(L,k),vr=gv(R,k);let v;if(tr>tl)v=vr;else if(tl>tr){v=vl;if(vl!==vr)push=true}else{v=vl!==undefined&&vl!==''?vl:vr;if(vl!==vr&&vl!==undefined&&vl!=='')push=true}
+if(v!==undefined&&v!=='')sv(o,k,v);const t=Math.max(tl,tr);if(t)o.t[k]=t});
+o.imgs=[...new Set([...(L.imgs||[]),...(R.imgs||[])])].filter(i=>!o.idel[i]);
+if(o.imgs.length!==(R.imgs||[]).filter(i=>!o.idel[i]).length||Object.keys(o.idel).length!==Object.keys(R.idel||{}).length)push=true;
+return{m:o,push}}
+const has=id=>idb('img','readonly',o=>o.count(id)).then(n=>n>0);
+const cloudCopy=async b=>(S.set.pq=='orig'||b.size<7e5)?b:await shrink(b,2560,.9);
+function schedSync(){if(!sb||!USER||USER.offline)return;clearTimeout(SY.t);SY.t=setTimeout(sync,2500)}
+async function syncPhotos(){const ids=new Set(),del=new Set(),B=sb.storage.from('photos');Object.values(S.days).forEach(r=>{(r.imgs||[]).forEach(i=>ids.add(i));Object.keys(r.idel||{}).forEach(i=>del.add(i))});
+for(const id of del){if(await has(id)){await idb('img','readwrite',o=>o.delete(id));URLS.delete(id);S.changed=1}if(S.upl[id]){const r=await B.remove([USER.id+'/'+id]);if(!r.error)delete S.upl[id]}}
+for(const id of ids){if(del.has(id))continue;const h=await has(id);
+if(h&&!S.upl[id]){const b=await cloudCopy(await idb('img','readonly',o=>o.get(id))),r=await B.upload(USER.id+'/'+id,b,{upsert:true,contentType:b.type||'image/jpeg'});if(r.error)throw r.error;S.upl[id]=1}
+else if(!h){const r=await B.download(USER.id+'/'+id);if(!r.error&&r.data){await idb('img','readwrite',o=>o.put(r.data,id));S.upl[id]=1;S.changed=1}}}}
+async function sync(){if(!sb||!USER||USER.offline||!dbp||!S)return;if(SY.busy){SY.again=1;return}SY.busy=1;
+try{if(!navigator.onLine)throw new Error('Offline, will sync later');synMsg('☁ Syncing…');S.ru??={};S.dirty??={};S.upl??={};
+const m=await sb.from('meta').select('data,u').maybeSingle();if(m.error)throw m.error;const ru=m.data?m.data.u:-1;
+if(m.data&&ru>(S.mu||0)){const d=m.data.data||{};if(d.routines)S.routines=d.routines;if(d.start&&d.start<S.start)S.start=d.start;if(d.set){if(d.set.gap)S.set.gap=d.set.gap;if(d.set.we!==undefined)S.set.we=d.set.we}S.mu=ru;S.changed=1}
+else if(!m.data||(S.mu||0)>ru){S.mu=S.mu||Date.now();const r=await sb.from('meta').upsert({user_id:USER.id,data:{routines:S.routines,start:S.start,set:{gap:S.set.gap,we:S.set.we}},u:S.mu},{onConflict:'user_id'});if(r.error)throw r.error}
+const rem=[];for(let p=0;;p++){const r=await sb.from('days').select('d,u').range(p*1000,p*1000+999);if(r.error)throw r.error;rem.push(...r.data);if(r.data.length<1000)break}
+const rm={};rem.forEach(x=>rm[x.d]=x.u);const need=rem.filter(x=>x.u>(S.ru[x.d]||0));
+for(let i=0;i<need.length;i+=40){const r=await sb.from('days').select('d,data,u').in('d',need.slice(i,i+40).map(x=>x.d));if(r.error)throw r.error;
+r.data.forEach(row=>{const L=S.days[row.d];if(L){const g=mergeDay(L,row.data);S.days[row.d]=g.m;if(g.push)S.dirty[row.d]=1}else S.days[row.d]=row.data;S.ru[row.d]=row.u;S.changed=1;if(row.d<S.start)S.start=row.d})}
+Object.keys(S.days).forEach(d=>{if(!(d in rm))S.dirty[d]=1});
+const ds=Object.keys(S.dirty);for(let i=0;i<ds.length;i+=25){const ch=ds.slice(i,i+25),vs={};const rows=ch.map(d=>{vs[d]=Math.max(rm[d]||0,S.ru[d]||0)+1;return{user_id:USER.id,d,data:S.days[d],u:vs[d]}});const r=await sb.from('days').upsert(rows,{onConflict:'user_id,d'});if(r.error)throw r.error;ch.forEach(d=>{delete S.dirty[d];S.ru[d]=vs[d]})}
+await syncPhotos();await flush();synMsg('☁ Synced '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
+if(S.changed){S.changed=0;if(!/^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName||''))keep()}}
+catch(e){synMsg(navigator.onLine?'⚠ Sync problem: '+(e&&e.message||e):'⚠ Offline, will sync later')}
+SY.busy=0;if(SY.again){SY.again=0;schedSync()}}
+function startSync(){sync();setInterval(()=>{if(!document.hidden)sync()},90000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});addEventListener('online',sync)}
+const authErr=m=>{const e=$('#ame');if(e)e.textContent=m||''};
+async function doAuth(kind){const email=$('#ae').value.trim(),password=$('#ap').value;if(!email||password.length<6)return authErr('Enter your email and a password of at least 6 characters.');authErr('Please wait…');
+const r=kind=='up'?await sb.auth.signUp({email,password}):await sb.auth.signInWithPassword({email,password});if(r.error)return authErr(r.error.message);
+if(!r.data.session)return authErr('Check your email to confirm your account, then sign in.');location.reload()}
+function showLogin(){const o=document.createElement('div');o.id='auth';o.innerHTML=`<div class=box><div style="font-size:40px">🕯</div><h1>Daily Candle</h1><p class=m style="margin:0">Sign in to see the same journal on your phone and laptop.</p><button class="pri big" data-x=google>Continue with Google</button><div class=or>or use email and password</div><input id=ae type=email placeholder="Email" autocomplete=email><input id=ap type=password placeholder="Password (min 6 characters)" autocomplete=current-password><div style="display:flex;gap:8px"><button class=pri style="flex:1" data-x=signin>Sign in</button><button style="flex:1" data-x=signup>Create account</button></div><p id=ame class=r style="margin:0;min-height:1em"></p><a class=m style="cursor:pointer;font-size:12px" data-x=guest>Continue without login (this device only)</a></div>`;document.body.appendChild(o)}
+const acct=()=>!SB_URL?card('Online sync','<p class=m>Not set up. Paste your Supabase URL and key at the top of index.html, then your journal can sync between phone and laptop.</p>'):USER?card('Account &amp; sync',`<p>Signed in as <b>${esc(USER.email)}</b>${USER.offline?' (offline)':''}</p><p class=m id=sy2>${esc(SY.msg)}</p><button class=pri data-x=syncnow>☁ Sync now</button> <button data-x=signout>Sign out</button><br><br><label class=f><span>Photo copy in your account</span><select data-set=pq><option value=hd ${S.set.pq!='orig'?'selected':''}>HD compressed (recommended, saves space)</option><option value=orig ${S.set.pq=='orig'?'selected':''}>Original quality (uses more space)</option></select></label>`):card('Online sync','<p class=m>You are using this device only. Sign in to see the same journal on your phone and laptop.</p><button class=pri data-x=gologin>Sign in</button>');
+async function migrateLegacy(){if(S.mig)return;S.mig=1;let old;try{old=await new Promise((res,rej)=>{const q=indexedDB.open(STORE);q.onupgradeneeded=()=>q.transaction.abort();q.onsuccess=()=>res(q.result);q.onerror=()=>rej()});
+const st=await new Promise(r=>{const q=old.transaction('s').objectStore('s').get('S');q.onsuccess=()=>r(q.result);q.onerror=()=>r()});
+if(st&&Object.keys(st.days||{}).length&&confirm('Found journal data saved on this device before you signed in. Add it to your account?')){
+if(!S.mu&&st.routines)S.routines=st.routines;if(st.start&&st.start<S.start)S.start=st.start;
+for(const[d,rec]of Object.entries(st.days)){S.days[d]=S.days[d]?mergeDay(S.days[d],rec).m:rec;(S.dirty??={})[d]=1}
+const ks=await new Promise(r=>{const q=old.transaction('img').objectStore('img').getAllKeys();q.onsuccess=()=>r(q.result);q.onerror=()=>r([])});
+for(const k of ks){const b=await new Promise(r=>{const q=old.transaction('img').objectStore('img').get(k);q.onsuccess=()=>r(q.result);q.onerror=()=>r()});if(b&&!(await has(k)))await idb('img','readwrite',o=>o.put(b,k))}}}catch{}try{old&&old.close()}catch{}await flush()}
+async function boot(){const UK=STORE+'_uid',GK=STORE+'_guest',ok=SB_URL&&SB_KEY&&window.supabase;
+if(ok){sb=supabase.createClient(SB_URL,SB_KEY,{auth:{flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});try{USER=(await sb.auth.getSession()).data.session?.user||null}catch{}}
+if(USER){localStorage[UK]=USER.id;localStorage[STORE+'_em']=USER.email||''}
+else if(SB_URL&&localStorage[UK]&&(!window.supabase||!navigator.onLine)){USER={id:localStorage[UK],email:localStorage[STORE+'_em']||'',offline:1}}
+if(ok&&!USER&&!localStorage[GK]){showLogin();return}
+dbp=openDB(USER?STORE+'_'+USER.id:STORE);await load();if(USER&&!USER.offline)await migrateLegacy();go();if(USER&&!USER.offline)startSync()}
 /* ---------- app ---------- */
 const NAV=[['dash','📊 Dashboard'],['today','✅ Today'],['cal','🗓 Calendar'],['rev','📝 Review'],['rt','🧩 Routines'],['set','⚙ Settings']];
-$('#nav').innerHTML='<div class=lg>🕯 Daily Candle</div>'+NAV.map(([p,l])=>`<a data-p=${p} data-go=${p}>${l}</a>`).join('')+'<a data-x=theme style="margin-top:auto">◐ Dark / Light</a>';
+$('#nav').innerHTML='<div class=lg>🕯 Daily Candle</div>'+NAV.map(([p,l])=>`<a data-p=${p} data-go=${p}>${l}</a>`).join('')+'<div id=sy class=m style="margin-top:auto;padding:6px 12px;font-size:12px"></div><a data-x=theme>◐ Dark / Light</a>';
 const URLS=new Map(),imgURL=async id=>{if(URLS.has(id))return URLS.get(id);const b=await idb('img','readonly',o=>o.get(id));if(!b)return'';const u=URL.createObjectURL(b);URLS.set(id,u);return u};
 const hydrate=()=>document.querySelectorAll('img[data-iid]').forEach(async im=>{im.src=await imgURL(im.dataset.iid)});
 function go(){const[p='dash',a]=location.hash.slice(2).split('/');if(p=='today')TD=a||today();document.documentElement.dataset.t=S.set.theme;$('meta[name=theme-color]').content=S.set.theme=='dark'?'#0b0d10':'#f1f4f8';
@@ -142,7 +202,7 @@ const V={dash,today:tdy,cal,rev,rt,set};$('#v').innerHTML=(V[p]||dash)();documen
 if(!V[p]||p=='dash')chartInit();hydrate();scrollTo(0,0)}
 let TT;const toast=t=>{const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(TT);TT=setTimeout(()=>e.style.display='none',2400)};
 const keep=()=>{const y=scrollY;go();scrollTo(0,y)};addEventListener('hashchange',go);
-const shrink=fl=>new Promise(r=>{const i=new Image;i.onload=()=>{const s=Math.min(1,3200/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);c.toBlob(r,'image/jpeg',.95)};i.src=URL.createObjectURL(fl)});
+const shrink=(fl,mx=3200,q=.95)=>new Promise(r=>{const i=new Image;i.onload=()=>{const s=Math.min(1,mx/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);c.toBlob(r,'image/jpeg',q)};i.src=URL.createObjectURL(fl)});
 async function addFiles(fs){const rec=day(TD);for(const fl of fs){if(!fl.type.startsWith('image/'))continue;const b=fl.size>8e6?await shrink(fl):fl,id=uid();await idb('img','readwrite',o=>o.put(b,id));rec.imgs.push(id)}save();keep()}
 const rd=b=>new Promise(r=>{const x=new FileReader;x.onload=()=>r(x.result);x.readAsDataURL(b)});
 async function exp(){const imgs={};for(const d of Object.values(S.days))for(const id of d.imgs||[]){const b=await idb('img','readonly',o=>o.get(id));if(b)imgs[id]=await rd(b)}
@@ -151,34 +211,37 @@ document.addEventListener('click',async e=>{if(e.target.closest('#dz'))return $(
 const x=e.target.closest('[data-x],[data-go]');if(!x||x.disabled)return;const d=x.dataset;if(d.go){location.hash='#/'+d.go;return}
 const R=()=>S.routines;
 ({menu:()=>$('#nav').classList.toggle('o'),lb:()=>$('#lb').style.display='none',theme:()=>{S.set.theme=S.set.theme=='dark'?'light':'dark';save();go()},
-sv:async()=>{const rec=day(TD);rec.saved=Date.now();await flush();toast('Saved ✔ Your candle is updated');keep()},
+sv:async()=>{const rec=day(TD);rec.saved=Date.now();touch(rec,'saved');await flush();schedSync();toast('Saved ✔ Your candle is updated');keep()},
 tf:()=>{S.set.tf=d.v;save();document.querySelectorAll('[data-x=tf]').forEach(b=>b.classList.toggle('on',b===x));CH.can=chartData();setRange(CH.rg||'90');CH.sel=CH.can.length-1;CH.hv=null;selInfo();draw()},
 ct:()=>{S.set.ct=d.v;save();document.querySelectorAll('[data-x=ct]').forEach(b=>b.classList.toggle('on',b===x));draw()},
-st:()=>{const rec=day(TD),v=+d.v;rec.done[d.r]=rec.done[d.r]==v?0:v;save();keep();if(v==-1&&rec.done[d.r]==-1)$(`input[data-why="${d.r}"]`)?.focus()},
-all:()=>{const rec=day(TD);rts(TD).forEach(r=>rec.done[r.id]=1);save();keep()},none:()=>{day(TD).done={};save();keep()},
-rmimg:async()=>{const rec=day(TD);rec.imgs=rec.imgs.filter(i=>i!=d.id);await idb('img','readwrite',o=>o.delete(d.id));URLS.delete(d.id);save();keep()},
+st:()=>{const rec=day(TD),v=+d.v;rec.done[d.r]=rec.done[d.r]==v?0:v;touch(rec,'d:'+d.r);save();keep();if(v==-1&&rec.done[d.r]==-1)$(`input[data-why="${d.r}"]`)?.focus()},
+all:()=>{const rec=day(TD);rts(TD).forEach(r=>{rec.done[r.id]=1;touch(rec,'d:'+r.id)});save();keep()},none:()=>{const rec=day(TD);rts(TD).forEach(r=>{rec.done[r.id]=0;touch(rec,'d:'+r.id)});save();keep()},
+rmimg:async()=>{const rec=day(TD);rec.imgs=rec.imgs.filter(i=>i!=d.id);(rec.idel??={})[d.id]=Date.now();await idb('img','readwrite',o=>o.delete(d.id));URLS.delete(d.id);save();keep()},
 rg:()=>{setRange(d.n);document.querySelectorAll('[data-x=rg]').forEach(b=>b.classList.toggle('on',b===x));draw()},
 zin:()=>zoom(1/1.3),zout:()=>zoom(1.3),latest:()=>{CH.r=CH.can.length+2;draw()},
 cm:()=>{const[y,m]=CM.split('-').map(Number),q=new Date(y,m-1+ +d.n,1);CM=ld(q).slice(0,7);go()},
 rvm:()=>{RV.m=d.m;RV.o=0;go()},rvo:()=>{RV.o=+d.n?RV.o+ +d.n:0;go()},
-up:()=>{const L=R(),i=L.findIndex(r=>r.id==d.id);if(i>0){[L[i-1],L[i]]=[L[i],L[i-1]];save();go()}},dn:()=>{const L=R(),i=L.findIndex(r=>r.id==d.id);if(i<L.length-1){[L[i+1],L[i]]=[L[i],L[i+1]];save();go()}},
-delr:()=>{if(confirm('Delete this routine from today onward? Past days are not changed.')){const r=R().find(r=>r.id==d.id);r.to=today();save();go()}},
-addr:()=>{const v=$('#nr').value.trim();if(!v)return;R().push({id:uid(),name:v,from:today()});save();go()},
+up:()=>{const L=R(),i=L.findIndex(r=>r.id==d.id);if(i>0){[L[i-1],L[i]]=[L[i],L[i-1]];S.mu=Date.now();save();go()}},dn:()=>{const L=R(),i=L.findIndex(r=>r.id==d.id);if(i<L.length-1){[L[i+1],L[i]]=[L[i],L[i+1]];S.mu=Date.now();save();go()}},
+delr:()=>{if(confirm('Delete this routine from today onward? Past days are not changed.')){const r=R().find(r=>r.id==d.id);r.to=today();S.mu=Date.now();save();go()}},
+addr:()=>{const v=$('#nr').value.trim();if(!v)return;R().push({id:uid(),name:v,from:today()});S.mu=Date.now();save();go()},
+google:()=>sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}}),
+signin:()=>doAuth('in'),signup:()=>doAuth('up'),guest:()=>{localStorage[STORE+'_guest']=1;location.reload()},gologin:()=>{localStorage.removeItem(STORE+'_guest');location.reload()},
+signout:async()=>{await flush();try{await sb.auth.signOut()}catch{}localStorage.removeItem(STORE+'_uid');localStorage.removeItem(STORE+'_em');location.reload()},syncnow:()=>sync(),
 exp,imp:()=>$('#imp').click(),
-wipe:async()=>{if(confirm('Delete ALL data and photos? This cannot be undone.')){await idb('img','readwrite',o=>o.clear());S=newS();await flush();go()}}}[d.x]||(()=>{}))()});
+wipe:async()=>{if(confirm('Delete ALL data and photos'+(USER&&!USER.offline?' from this device AND your online account':'')+'? This cannot be undone.')){if(USER&&!USER.offline&&sb){try{await sb.from('days').delete().neq('d','');await sb.from('meta').delete().neq('user_id','00000000-0000-0000-0000-000000000000');const l=await sb.storage.from('photos').list(USER.id,{limit:1000});if(l.data&&l.data.length)await sb.storage.from('photos').remove(l.data.map(o=>USER.id+'/'+o.name))}catch{}}await idb('img','readwrite',o=>o.clear());S=newS();await flush();go()}}}[d.x]||(()=>{}))()});
 document.addEventListener('input',e=>{const t=e.target;
-if(t.dataset.note){day(TD)[t.dataset.note]=t.value;save()}
-if(t.dataset.why){day(TD).why[t.dataset.why]=t.value;save()}
-if(t.dataset.rn){const r=S.routines.find(r=>r.id==t.dataset.rn);if(r){r.name=t.value;save()}}});
+if(t.dataset.note){const rc=day(TD);rc[t.dataset.note]=t.value;touch(rc,t.dataset.note);save()}
+if(t.dataset.why){const rc=day(TD);rc.why[t.dataset.why]=t.value;touch(rc,'w:'+t.dataset.why);save()}
+if(t.dataset.rn){const r=S.routines.find(r=>r.id==t.dataset.rn);if(r){r.name=t.value;S.mu=Date.now();save()}}});
 document.addEventListener('change',async e=>{const t=e.target;
 if(t.dataset.d!=null&&t.value)location.hash='#/today/'+t.value;
-if(t.dataset.set){S.set[t.dataset.set]=t.value;save();go()}
+if(t.dataset.set){S.set[t.dataset.set]=t.value;if(t.dataset.set=='gap'||t.dataset.set=='we')S.mu=Date.now();save();go()}
 if(t.id=='fi'){await addFiles(t.files);t.value=''}
-if(t.id=='imp'){try{const j=JSON.parse(await t.files[0].text());if(!j.S||!j.S.days)throw 0;if(!confirm('Replace the current data with this backup?'))return;await idb('img','readwrite',o=>o.clear());for(const[id,u]of Object.entries(j.imgs||{})){const b=await(await fetch(u)).blob();await idb('img','readwrite',o=>o.put(b,id))}URLS.clear();S=j.S;await flush();go()}catch{alert('Invalid backup file')}t.value=''}});
+if(t.id=='imp'){try{const j=JSON.parse(await t.files[0].text());if(!j.S||!j.S.days)throw 0;if(!confirm('Replace the current data with this backup?'))return;await idb('img','readwrite',o=>o.clear());for(const[id,u]of Object.entries(j.imgs||{})){const b=await(await fetch(u)).blob();await idb('img','readwrite',o=>o.put(b,id))}URLS.clear();S=j.S;S.ru={};S.upl={};S.dirty={};Object.keys(S.days).forEach(d=>S.dirty[d]=1);S.mu=Date.now();await flush();schedSync();go()}catch{alert('Invalid backup file')}t.value=''}});
 document.addEventListener('paste',e=>{if(!$('#dz'))return;const fs=[...e.clipboardData.files].filter(x=>x.type.startsWith('image/'));if(fs.length){e.preventDefault();addFiles(fs)}});
 document.addEventListener('dragover',e=>{if(e.target.closest('#dz')){e.preventDefault();$('#dz').classList.add('ov')}});
 document.addEventListener('dragleave',e=>{if(e.target.closest('#dz'))$('#dz').classList.remove('ov')});
 document.addEventListener('drop',e=>{if(e.target.closest('#dz')){e.preventDefault();$('#dz').classList.remove('ov');addFiles(e.dataTransfer.files)}});
 document.addEventListener('keydown',e=>{if(e.key=='Escape')$('#lb').style.display='none'});
-load().then(go).catch(e=>{$('#v').innerHTML='<div class=card>Could not start: '+esc(e&&e.message||e)+'</div>'});
+boot().catch(e=>{$('#v').innerHTML='<div class=card>Could not start: '+esc(e&&e.message||e)+'</div>'});
 </script></body></html>
